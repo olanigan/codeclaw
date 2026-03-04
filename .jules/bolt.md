@@ -1,0 +1,3 @@
+## 2025-02-20 - LID to E164 Mapping File I/O Bottleneck
+**Learning:** `readLidReverseMapping` executes file reads synchronously inside a loop across multiple mapping directories on every lookup. Since LID mapping lookups happen frequently during incoming message processing, this synchronous file I/O can severely impact inbound message throughput by tying up the main thread.
+**Action:** When repeatedly reading configuration or mapping files based on incoming events, always implement a bounded in-memory cache (like an LRU or Map with maximum size limits) to eliminate redundant disk accesses and ensure non-blocking message processing. Remember to provide cache eviction utilities for reliable test isolation.
