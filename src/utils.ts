@@ -158,7 +158,18 @@ function resolveLidMappingDirs(opts?: JidToE164Options): string[] {
   return [...dirs];
 }
 
+const lidCache = new Map<string, string>();
+const MAX_LID_CACHE_SIZE = 1000;
+
+export function _clearLidCacheForTest() {
+  lidCache.clear();
+}
+
 function readLidReverseMapping(lid: string, opts?: JidToE164Options): string | null {
+  if (lidCache.has(lid)) {
+    return lidCache.get(lid) as string;
+  }
+
   const mappingFilename = `lid-mapping-${lid}_reverse.json`;
   const mappingDirs = resolveLidMappingDirs(opts);
   for (const dir of mappingDirs) {
@@ -169,7 +180,16 @@ function readLidReverseMapping(lid: string, opts?: JidToE164Options): string | n
       if (phone === null || phone === undefined) {
         continue;
       }
-      return normalizeE164(String(phone));
+      const e164 = normalizeE164(String(phone));
+      if (lidCache.size >= MAX_LID_CACHE_SIZE) {
+        // Simple FIFO: remove the first key if cache is too large
+        const firstKey = lidCache.keys().next().value;
+        if (firstKey) {
+          lidCache.delete(firstKey);
+        }
+      }
+      lidCache.set(lid, e164);
+      return e164;
     } catch {
       // Try the next location.
     }
