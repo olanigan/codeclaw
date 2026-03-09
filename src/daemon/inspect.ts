@@ -159,19 +159,25 @@ async function scanLaunchdDir(params: {
   const results: ExtraGatewayService[] = [];
   const entries = await readDirEntries(params.dir);
 
-  for (const entry of entries) {
-    if (!entry.endsWith(".plist")) {
-      continue;
-    }
+  const entriesToProcess = entries.filter((entry) => {
+    if (!entry.endsWith(".plist")) { return false; }
     const labelFromName = entry.replace(/\.plist$/, "");
-    if (isIgnoredLaunchdLabel(labelFromName)) {
-      continue;
-    }
-    const fullPath = path.join(params.dir, entry);
-    const contents = await readUtf8File(fullPath);
+    return !isIgnoredLaunchdLabel(labelFromName);
+  });
+
+  const parsedEntries = await Promise.all(
+    entriesToProcess.map(async (entry) => {
+      const fullPath = path.join(params.dir, entry);
+      const contents = await readUtf8File(fullPath);
+      return { entry, fullPath, contents };
+    })
+  );
+
+  for (const { entry, fullPath, contents } of parsedEntries) {
     if (contents === null) {
       continue;
     }
+    const labelFromName = entry.replace(/\.plist$/, "");
     const marker = detectMarker(contents);
     const label = tryExtractPlistLabel(contents) ?? labelFromName;
     if (!marker) {
@@ -215,19 +221,25 @@ async function scanSystemdDir(params: {
   const results: ExtraGatewayService[] = [];
   const entries = await readDirEntries(params.dir);
 
-  for (const entry of entries) {
-    if (!entry.endsWith(".service")) {
-      continue;
-    }
+  const entriesToProcess = entries.filter((entry) => {
+    if (!entry.endsWith(".service")) { return false; }
     const name = entry.replace(/\.service$/, "");
-    if (isIgnoredSystemdName(name)) {
-      continue;
-    }
-    const fullPath = path.join(params.dir, entry);
-    const contents = await readUtf8File(fullPath);
+    return !isIgnoredSystemdName(name);
+  });
+
+  const parsedEntries = await Promise.all(
+    entriesToProcess.map(async (entry) => {
+      const fullPath = path.join(params.dir, entry);
+      const contents = await readUtf8File(fullPath);
+      return { entry, fullPath, contents };
+    })
+  );
+
+  for (const { entry, fullPath, contents } of parsedEntries) {
     if (contents === null) {
       continue;
     }
+    const name = entry.replace(/\.service$/, "");
     const marker = detectMarker(contents);
     if (!marker) {
       continue;
@@ -315,23 +327,21 @@ export async function findExtraGatewayServices(
     try {
       const home = resolveHomeDir(env);
       const userDir = path.join(home, "Library", "LaunchAgents");
-      for (const svc of await scanLaunchdDir({
-        dir: userDir,
-        scope: "user",
-      })) {
-        push(svc);
-      }
+
+      const scans = [
+        scanLaunchdDir({ dir: userDir, scope: "user" }).catch(() => [])
+      ];
+
       if (opts.deep) {
-        for (const svc of await scanLaunchdDir({
-          dir: path.join(path.sep, "Library", "LaunchAgents"),
-          scope: "system",
-        })) {
-          push(svc);
-        }
-        for (const svc of await scanLaunchdDir({
-          dir: path.join(path.sep, "Library", "LaunchDaemons"),
-          scope: "system",
-        })) {
+        scans.push(
+          scanLaunchdDir({ dir: path.join(path.sep, "Library", "LaunchAgents"), scope: "system" }).catch(() => []),
+          scanLaunchdDir({ dir: path.join(path.sep, "Library", "LaunchDaemons"), scope: "system" }).catch(() => [])
+        );
+      }
+
+      const scanResults = await Promise.all(scans);
+      for (const res of scanResults) {
+        for (const svc of res) {
           push(svc);
         }
       }
@@ -345,24 +355,58 @@ export async function findExtraGatewayServices(
     try {
       const home = resolveHomeDir(env);
       const userDir = path.join(home, ".config", "systemd", "user");
-      for (const svc of await scanSystemdDir({
-        dir: userDir,
-        scope: "user",
-      })) {
-        push(svc);
-      }
+
+      const scans = [
+        scanSystemdDir({ dir: userDir, scope: "user" }).catch(() => [])
+      ];
+
       if (opts.deep) {
-        for (const dir of [
+        const dirs = [
           "/etc/systemd/system",
           "/usr/lib/systemd/system",
           "/lib/systemd/system",
-        ]) {
-          for (const svc of await scanSystemdDir({
-            dir,
-            scope: "system",
-          })) {
-            push(svc);
-          }
+        ];
+        for (const dir of dirs) {
+          scans.push(scanSystemdDir({ dir, scope: "system" }).catch(() => []));
+        }
+      }
+
+      const scanResults = await Promise.all(scans);
+      for (const res of scanResults) {
+        for (const svc of res) {
+          push(svc);
+        }
+      }
+    } catch {
+      return results;
+    }
+    return results;
+  }
+
+  if (process.platform === "linux") {
+    try {
+      const home = resolveHomeDir(env);
+      const userDir = path.join(home, ".config", "systemd", "user");
+
+      const scans = [
+        scanSystemdDir({ dir: userDir, scope: "user" })
+      ];
+
+      if (opts.deep) {
+        const dirs = [
+          "/etc/systemd/system",
+          "/usr/lib/systemd/system",
+          "/lib/systemd/system",
+        ];
+        for (const dir of dirs) {
+          scans.push(scanSystemdDir({ dir, scope: "system" }));
+        }
+      }
+
+      const scanResults = await Promise.all(scans);
+      for (const res of scanResults) {
+        for (const svc of res) {
+          push(svc);
         }
       }
     } catch {
