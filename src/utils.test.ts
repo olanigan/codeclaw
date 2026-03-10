@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   assertWebChannel,
   CONFIG_DIR,
@@ -18,6 +18,7 @@ import {
   sleep,
   toWhatsappJid,
   withWhatsAppPrefix,
+  _clearLidCacheForTest,
 } from "./utils.js";
 
 describe("normalizePath", () => {
@@ -83,6 +84,9 @@ describe("normalizeE164 & toWhatsappJid", () => {
 });
 
 describe("jidToE164", () => {
+  afterEach(() => {
+    _clearLidCacheForTest();
+  });
   it("maps @lid using reverse mapping file", () => {
     const mappingPath = path.join(CONFIG_DIR, "credentials", "lid-mapping-123_reverse.json");
     const original = fs.readFileSync;
@@ -109,6 +113,59 @@ describe("jidToE164", () => {
     const mappingPath = path.join(authDir, "lid-mapping-789_reverse.json");
     fs.writeFileSync(mappingPath, JSON.stringify(4440001));
     expect(jidToE164("789@hosted.lid", { authDir })).toBe("+4440001");
+    fs.rmSync(authDir, { recursive: true, force: true });
+  });
+
+  it("uses cache for subsequent lookups of the same lid", () => {
+    const mappingPath = path.join(CONFIG_DIR, "credentials", "lid-mapping-123_reverse.json");
+    const original = fs.readFileSync;
+    let readCount = 0;
+    const spy = vi.spyOn(fs, "readFileSync").mockImplementation((...args) => {
+      if (args[0] === mappingPath) {
+        readCount++;
+        return `"5551234"`;
+      }
+      return original(...args);
+    });
+
+    expect(jidToE164("123@lid")).toBe("+5551234");
+    expect(readCount).toBe(1);
+
+    // Should hit cache
+    expect(jidToE164("123@lid")).toBe("+5551234");
+    expect(readCount).toBe(1);
+
+    spy.mockRestore();
+  });
+
+  it("evicts cache when size reaches 1000", () => {
+    // Let's create actual temp files to avoid ANY mock problems!
+    const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-max-"));
+
+    // Write 1000 files with DIGITS ONLY for lid!
+    for (let i = 1; i <= 1000; i++) {
+      fs.writeFileSync(path.join(authDir, `lid-mapping-${i}_reverse.json`), '"55555"');
+    }
+    fs.writeFileSync(path.join(authDir, `lid-mapping-1001_reverse.json`), '"55555"');
+
+    // Fill the cache 1000 times (1 to 1000)
+    for (let i = 1; i <= 1000; i++) {
+      jidToE164(`${i}@lid`, { authDir });
+    }
+
+    // Cache has 1000 entries.
+    // Replace the first file's contents to "+11111".
+    fs.writeFileSync(path.join(authDir, `lid-mapping-1_reverse.json`), '"11111"');
+
+    // Read 1 again. It should be cached and return "+55555"
+    expect(jidToE164("1@lid", { authDir })).toBe("+55555");
+
+    // Read 1001 to trigger eviction of 1 (since the max size was hit)
+    jidToE164("1001@lid", { authDir });
+
+    // Read 1 again. It should miss the cache (cleared!), read from disk, and return "+11111"
+    expect(jidToE164("1@lid", { authDir })).toBe("+11111");
+
     fs.rmSync(authDir, { recursive: true, force: true });
   });
 
