@@ -315,24 +315,32 @@ export async function findExtraGatewayServices(
     try {
       const home = resolveHomeDir(env);
       const userDir = path.join(home, "Library", "LaunchAgents");
-      for (const svc of await scanLaunchdDir({
-        dir: userDir,
-        scope: "user",
-      })) {
-        push(svc);
-      }
+
+      // Optimization: use Promise.allSettled to resolve scanLaunchdDir promises concurrently
+      // Maintains fault tolerance when missing directories occur during scan
+      const tasks = [scanLaunchdDir({ dir: userDir, scope: "user" })];
+
       if (opts.deep) {
-        for (const svc of await scanLaunchdDir({
-          dir: path.join(path.sep, "Library", "LaunchAgents"),
-          scope: "system",
-        })) {
-          push(svc);
-        }
-        for (const svc of await scanLaunchdDir({
-          dir: path.join(path.sep, "Library", "LaunchDaemons"),
-          scope: "system",
-        })) {
-          push(svc);
+        tasks.push(
+          scanLaunchdDir({
+            dir: path.join(path.sep, "Library", "LaunchAgents"),
+            scope: "system",
+          }),
+        );
+        tasks.push(
+          scanLaunchdDir({
+            dir: path.join(path.sep, "Library", "LaunchDaemons"),
+            scope: "system",
+          }),
+        );
+      }
+
+      const settled = await Promise.allSettled(tasks);
+      for (const outcome of settled) {
+        if (outcome.status === "fulfilled") {
+          for (const svc of outcome.value) {
+            push(svc);
+          }
         }
       }
     } catch {
@@ -345,22 +353,25 @@ export async function findExtraGatewayServices(
     try {
       const home = resolveHomeDir(env);
       const userDir = path.join(home, ".config", "systemd", "user");
-      for (const svc of await scanSystemdDir({
-        dir: userDir,
-        scope: "user",
-      })) {
-        push(svc);
-      }
+
+      // Optimization: use Promise.allSettled to resolve scanSystemdDir promises concurrently
+      // Maintains fault tolerance when missing directories occur during scan
+      const tasks = [scanSystemdDir({ dir: userDir, scope: "user" })];
+
       if (opts.deep) {
         for (const dir of [
           "/etc/systemd/system",
           "/usr/lib/systemd/system",
           "/lib/systemd/system",
         ]) {
-          for (const svc of await scanSystemdDir({
-            dir,
-            scope: "system",
-          })) {
+          tasks.push(scanSystemdDir({ dir, scope: "system" }));
+        }
+      }
+
+      const settled = await Promise.allSettled(tasks);
+      for (const outcome of settled) {
+        if (outcome.status === "fulfilled") {
+          for (const svc of outcome.value) {
             push(svc);
           }
         }
