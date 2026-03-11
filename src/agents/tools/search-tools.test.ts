@@ -16,8 +16,14 @@ describe("search-tools", () => {
     await fs.mkdir(path.join(workspaceDir, "src/nested_modules"), { recursive: true });
 
     await fs.writeFile(path.join(workspaceDir, "src/index.ts"), "console.log('hello world');");
-    await fs.writeFile(path.join(workspaceDir, "src/utils.ts"), "export const add = (a, b) => a + b;");
-    await fs.writeFile(path.join(workspaceDir, "test/index.test.ts"), "import { add } from '../src/utils';");
+    await fs.writeFile(
+      path.join(workspaceDir, "src/utils.ts"),
+      "export const add = (a, b) => a + b;",
+    );
+    await fs.writeFile(
+      path.join(workspaceDir, "test/index.test.ts"),
+      "import { add } from '../src/utils';",
+    );
     await fs.writeFile(path.join(workspaceDir, "README.md"), "# Project\n\nHello world project.");
     await fs.writeFile(path.join(workspaceDir, "node_modules/foo.js"), "module.exports = {};");
     await fs.writeFile(path.join(workspaceDir, "src/nested_modules/nested.js"), "nested");
@@ -43,7 +49,7 @@ describe("search-tools", () => {
       const tool = createListFilesTool({ cwd: workspaceDir });
       const result = await tool.execute("call-1", {
         path: ".",
-        ignore: ["node_modules", "test"]
+        ignore: ["node_modules", "test"],
       });
       const content = result.content[0] as { text: string };
 
@@ -57,7 +63,7 @@ describe("search-tools", () => {
       const tool = createListFilesTool({ cwd: workspaceDir });
       const result = await tool.execute("call-1", {
         path: ".",
-        ignore: ["nested_modules"]
+        ignore: ["nested_modules"],
       });
       const content = result.content[0] as { text: string };
 
@@ -93,18 +99,18 @@ describe("search-tools", () => {
     });
 
     it("searches with injection attempt (handled safely)", async () => {
-        const tool = createSearchTool({ cwd: workspaceDir });
-        const result = await tool.execute("call-1", { pattern: "-v" });
-        // Should not crash, just search for "-v" literal (likely no matches)
-        const content = result.content[0] as { text: string };
-        expect(content.text).toBe("No matches found.");
+      const tool = createSearchTool({ cwd: workspaceDir });
+      const result = await tool.execute("call-1", { pattern: "-v" });
+      // Should not crash, just search for "-v" literal (likely no matches)
+      const content = result.content[0] as { text: string };
+      expect(content.text).toBe("No matches found.");
     });
 
     it("respects include patterns", async () => {
       const tool = createSearchTool({ cwd: workspaceDir });
       const result = await tool.execute("call-1", {
         pattern: "hello",
-        include: ["*.md"]
+        include: ["*.md"],
       });
       const content = result.content[0] as { text: string };
 
@@ -116,7 +122,7 @@ describe("search-tools", () => {
       const tool = createSearchTool({ cwd: workspaceDir });
       const result = await tool.execute("call-1", {
         pattern: "hello",
-        exclude: ["*.ts"]
+        exclude: ["*.ts"],
       });
       const content = result.content[0] as { text: string };
 
@@ -128,7 +134,7 @@ describe("search-tools", () => {
       const tool = createSearchTool({ cwd: workspaceDir });
       const result = await tool.execute("call-1", {
         pattern: "add",
-        path: "src"
+        path: "src",
       });
       const content = result.content[0] as { text: string };
 
