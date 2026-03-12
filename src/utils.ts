@@ -158,7 +158,21 @@ function resolveLidMappingDirs(opts?: JidToE164Options): string[] {
   return [...dirs];
 }
 
+// ⚡ Bolt: Cache LID to E164 mappings to avoid repeated synchronous fs.readFileSync calls.
+// We cache both positive hits (the mapped phone number) and negative hits (null)
+// to prevent I/O bottlenecks when unmapped LIDs are repeatedly queried.
+const lidCache = new Map<string, string | null>();
+const MAX_CACHE_SIZE = 1000;
+
+export function _clearLidCacheForTest() {
+  lidCache.clear();
+}
+
 function readLidReverseMapping(lid: string, opts?: JidToE164Options): string | null {
+  if (lidCache.has(lid)) {
+    return lidCache.get(lid) ?? null;
+  }
+
   const mappingFilename = `lid-mapping-${lid}_reverse.json`;
   const mappingDirs = resolveLidMappingDirs(opts);
   for (const dir of mappingDirs) {
@@ -169,11 +183,31 @@ function readLidReverseMapping(lid: string, opts?: JidToE164Options): string | n
       if (phone === null || phone === undefined) {
         continue;
       }
-      return normalizeE164(String(phone));
+
+      const normalizedPhone = normalizeE164(String(phone));
+      if (lidCache.size >= MAX_CACHE_SIZE) {
+        const firstKey = lidCache.keys().next().value;
+        if (firstKey !== undefined) {
+          lidCache.delete(firstKey);
+        }
+      }
+      lidCache.set(lid, normalizedPhone);
+
+      return normalizedPhone;
     } catch {
       // Try the next location.
     }
   }
+
+  // ⚡ Bolt: Cache negative results to prevent repeated file system checks for non-existent mappings.
+  if (lidCache.size >= MAX_CACHE_SIZE) {
+    const firstKey = lidCache.keys().next().value;
+    if (firstKey !== undefined) {
+      lidCache.delete(firstKey);
+    }
+  }
+  lidCache.set(lid, null);
+
   return null;
 }
 
