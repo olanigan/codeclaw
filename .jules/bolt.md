@@ -1,0 +1,4 @@
+## 2025-02-23 - Synchronous I/O in the Critical Path
+
+**Learning:** The system has an N+1 optimization issue handling `jidToE164` conversions during messaging. Specifically, looking up LID mappings uses `fs.readFileSync` under the hood. For large volumes of messages, checking the file system synchronously for each JID mapping resolution blocks the event loop and significantly slows down processing.
+**Action:** When a function performs synchronous file I/O within a frequently invoked pathway, wrap it in a memory cache. For `readLidReverseMapping`, introducing a `Map` cache with a bounded size (e.g., 1000) prevents redundant reads and avoids potential memory leaks, dramatically improving performance without making architectural changes. Remember to export cache-clearing functions for test isolation.
