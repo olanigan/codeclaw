@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  _clearLidCacheForTest,
   assertWebChannel,
   CONFIG_DIR,
   ensureDir,
@@ -83,6 +84,10 @@ describe("normalizeE164 & toWhatsappJid", () => {
 });
 
 describe("jidToE164", () => {
+  beforeEach(() => {
+    _clearLidCacheForTest();
+  });
+
   it("maps @lid using reverse mapping file", () => {
     const mappingPath = path.join(CONFIG_DIR, "credentials", "lid-mapping-123_reverse.json");
     const original = fs.readFileSync;
@@ -124,6 +129,36 @@ describe("jidToE164", () => {
     expect(jidToE164("321@lid", { lidMappingDirs: [first, second] })).toBe("+123321");
     fs.rmSync(first, { recursive: true, force: true });
     fs.rmSync(second, { recursive: true, force: true });
+  });
+
+  it("caches successful lookups and avoids redundant fs operations", () => {
+    const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-"));
+    const mappingPath = path.join(authDir, "lid-mapping-111_reverse.json");
+    fs.writeFileSync(mappingPath, JSON.stringify("5551111"));
+
+    // First call reads from fs
+    expect(jidToE164("111@lid", { authDir })).toBe("+5551111");
+
+    // Remove the file - second call should use cache
+    fs.unlinkSync(mappingPath);
+    expect(jidToE164("111@lid", { authDir })).toBe("+5551111");
+
+    fs.rmSync(authDir, { recursive: true, force: true });
+  });
+
+  it("caches negative lookups and avoids redundant fs operations", () => {
+    const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-"));
+
+    // First call misses and caches negative result
+    expect(jidToE164("222@lid", { authDir })).toBe(null);
+
+    // Add file that would match - second call should still use negative cache
+    const mappingPath = path.join(authDir, "lid-mapping-222_reverse.json");
+    fs.writeFileSync(mappingPath, JSON.stringify("5552222"));
+
+    expect(jidToE164("222@lid", { authDir })).toBe(null);
+
+    fs.rmSync(authDir, { recursive: true, force: true });
   });
 });
 
