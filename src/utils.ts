@@ -158,23 +158,56 @@ function resolveLidMappingDirs(opts?: JidToE164Options): string[] {
   return [...dirs];
 }
 
+// ⚡ Bolt Optimization:
+// `readLidReverseMapping` is called synchronously on the hot path for every inbound WhatsApp message.
+// Repeatedly polling `fs.readFileSync` for non-existent reverse mapping files blocks the Node.js event loop
+// and degrades performance at scale.
+// We use a bounded LRU cache (max 1000 entries) with a 5-minute Time-to-Live (TTL) to cache
+// both positive and negative lookups, avoiding redundant synchronous I/O while still allowing
+// new mappings to be picked up dynamically after expiration.
+const lidCache = new Map<string, { value: string | null; expiresAt: number }>();
+const LID_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+export function _clearLidCacheForTest() {
+  lidCache.clear();
+}
+
 function readLidReverseMapping(lid: string, opts?: JidToE164Options): string | null {
+  const cacheKey = `${lid}:${opts?.authDir ?? ""}:${opts?.lidMappingDirs?.join(",") ?? ""}`;
+  const now = Date.now();
+
+  const cached = lidCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+
   const mappingFilename = `lid-mapping-${lid}_reverse.json`;
   const mappingDirs = resolveLidMappingDirs(opts);
+  let result: string | null = null;
   for (const dir of mappingDirs) {
     const mappingPath = path.join(dir, mappingFilename);
     try {
       const data = fs.readFileSync(mappingPath, "utf8");
       const phone = JSON.parse(data) as string | number | null;
-      if (phone === null || phone === undefined) {
-        continue;
+      if (phone !== null && phone !== undefined) {
+        result = normalizeE164(String(phone));
+        break;
       }
-      return normalizeE164(String(phone));
     } catch {
       // Try the next location.
     }
   }
-  return null;
+
+  if (lidCache.size >= 1000) {
+    const firstKey = lidCache.keys().next().value;
+    if (firstKey !== undefined) {
+      lidCache.delete(firstKey);
+    }
+  }
+
+  lidCache.set(cacheKey, { value: result, expiresAt: now + LID_CACHE_TTL_MS });
+
+  return result;
 }
 
 export function jidToE164(jid: string, opts?: JidToE164Options): string | null {
