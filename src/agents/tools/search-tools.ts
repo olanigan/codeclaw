@@ -44,9 +44,7 @@ function matchesPattern(filePath: string, basename: string, patterns: string[]):
   });
 }
 
-export function createListFilesTool(options?: {
-  cwd?: string;
-}): AnyAgentTool {
+export function createListFilesTool(options?: { cwd?: string }): AnyAgentTool {
   const root = options?.cwd ?? process.cwd();
 
   return {
@@ -73,7 +71,7 @@ export function createListFilesTool(options?: {
     execute: async (_id, args) => {
       const params = args as Record<string, unknown>;
       const relativePath = readStringParam(params, "path", { required: false }) ?? ".";
-      const recursive = (params.recursive as boolean) !== false; // Default true
+      const recursive = params.recursive !== false; // Default true
       const ignore = readStringArrayParam(params, "ignore", { required: false }) ?? [
         ".git",
         "node_modules",
@@ -154,9 +152,7 @@ export function createListFilesTool(options?: {
   };
 }
 
-export function createSearchTool(options?: {
-  cwd?: string;
-}): AnyAgentTool {
+export function createSearchTool(options?: { cwd?: string }): AnyAgentTool {
   const root = options?.cwd ?? process.cwd();
 
   return {
@@ -202,7 +198,7 @@ export function createSearchTool(options?: {
         "dist",
         "coverage",
       ];
-      const caseSensitive = (params.caseSensitive as boolean) === true;
+      const caseSensitive = params.caseSensitive === true;
 
       const targetDir = path.resolve(root, relativePath);
 
@@ -274,15 +270,17 @@ export function createSearchTool(options?: {
         };
       } catch (error) {
         // grep returns exit code 1 if no matches found
-        if ((error as any).code === 1) {
+        if ((error as { code: number }).code === 1) {
           return {
             content: [{ type: "text", text: "No matches found." }],
           };
         }
 
         // Exit code 2 usually means error
-        if ((error as any).code === 2) {
-             throw new ToolInputError(`Grep error: ${(error as any).stderr || (error as any).message}`);
+        if ((error as { code: number }).code === 2) {
+          throw new ToolInputError(
+            `Grep error: ${(error as { stderr?: string }).stderr || (error as { message?: string }).message}`,
+          );
         }
 
         throw error;

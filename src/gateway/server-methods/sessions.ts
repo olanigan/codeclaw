@@ -212,7 +212,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           key,
           store,
         });
-        const entry = target.storeKeys.map((candidate) => store[candidate]).find(Boolean);
+        let entry: SessionEntry | undefined = undefined;
+        for (const candidate of target.storeKeys) {
+          const e = store[candidate];
+          if (e) {
+            entry = e;
+            break;
+          }
+        }
         if (!entry?.sessionId) {
           previews.push({ key, status: "missing", items: [] });
           continue;

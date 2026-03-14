@@ -90,9 +90,11 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
   providerId: UsageProviderId;
   envDirect: Array<string | undefined>;
 }): string | undefined {
-  const envDirect = params.envDirect.map(normalizeSecretInput).find(Boolean);
-  if (envDirect) {
-    return envDirect;
+  for (const envVal of params.envDirect) {
+    const normalized = normalizeSecretInput(envVal);
+    if (normalized) {
+      return normalized;
+    }
   }
 
   const cfg = loadConfig();
@@ -102,23 +104,17 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
   }
 
   const store = ensureAuthProfileStore();
-  const cred = listProfilesForProvider(store, params.providerId)
-    .map((id) => store.profiles[id])
-    .find(
-      (
-        profile,
-      ): profile is
-        | { type: "api_key"; provider: string; key: string }
-        | { type: "token"; provider: string; token: string } =>
-        profile?.type === "api_key" || profile?.type === "token",
-    );
-  if (!cred) {
-    return undefined;
+  for (const id of listProfilesForProvider(store, params.providerId)) {
+    const profile = store.profiles[id];
+    if (profile?.type === "api_key") {
+      return normalizeSecretInput(profile.key);
+    }
+    if (profile?.type === "token") {
+      return normalizeSecretInput(profile.token);
+    }
   }
-  if (cred.type === "api_key") {
-    return normalizeSecretInput(cred.key);
-  }
-  return normalizeSecretInput(cred.token);
+
+  return undefined;
 }
 
 async function resolveOAuthToken(params: {
