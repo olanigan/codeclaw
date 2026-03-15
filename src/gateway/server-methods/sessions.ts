@@ -212,7 +212,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           key,
           store,
         });
-        const entry = target.storeKeys.map((candidate) => store[candidate]).find(Boolean);
+        // ⚡ Bolt: Using for...of instead of .map().find(Boolean) prevents intermediate array allocation and allows early exit.
+        let entry: SessionEntry | undefined;
+        for (const candidate of target.storeKeys) {
+          if (store[candidate]) {
+            entry = store[candidate];
+            break;
+          }
+        }
         if (!entry?.sessionId) {
           previews.push({ key, status: "missing", items: [] });
           continue;
