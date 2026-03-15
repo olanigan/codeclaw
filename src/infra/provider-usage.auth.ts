@@ -90,7 +90,15 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
   providerId: UsageProviderId;
   envDirect: Array<string | undefined>;
 }): string | undefined {
-  const envDirect = params.envDirect.map(normalizeSecretInput).find(Boolean);
+  // ⚡ Bolt: Using for...of instead of .map().find(Boolean) prevents intermediate array allocation and allows early exit.
+  let envDirect: string | undefined;
+  for (const entry of params.envDirect) {
+    const normalized = normalizeSecretInput(entry);
+    if (normalized) {
+      envDirect = normalized;
+      break;
+    }
+  }
   if (envDirect) {
     return envDirect;
   }
