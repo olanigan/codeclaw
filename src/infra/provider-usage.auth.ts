@@ -90,9 +90,11 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
   providerId: UsageProviderId;
   envDirect: Array<string | undefined>;
 }): string | undefined {
-  const envDirect = params.envDirect.map(normalizeSecretInput).find(Boolean);
-  if (envDirect) {
-    return envDirect;
+  for (const envVal of params.envDirect) {
+    const normalized = normalizeSecretInput(envVal);
+    if (normalized) {
+      return normalized;
+    }
   }
 
   const cfg = loadConfig();
