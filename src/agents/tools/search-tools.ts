@@ -44,9 +44,7 @@ function matchesPattern(filePath: string, basename: string, patterns: string[]):
   });
 }
 
-export function createListFilesTool(options?: {
-  cwd?: string;
-}): AnyAgentTool {
+export function createListFilesTool(options?: { cwd?: string }): AnyAgentTool {
   const root = options?.cwd ?? process.cwd();
 
   return {
@@ -154,9 +152,7 @@ export function createListFilesTool(options?: {
   };
 }
 
-export function createSearchTool(options?: {
-  cwd?: string;
-}): AnyAgentTool {
+export function createSearchTool(options?: { cwd?: string }): AnyAgentTool {
   const root = options?.cwd ?? process.cwd();
 
   return {
@@ -282,7 +278,9 @@ export function createSearchTool(options?: {
 
         // Exit code 2 usually means error
         if ((error as any).code === 2) {
-             throw new ToolInputError(`Grep error: ${(error as any).stderr || (error as any).message}`);
+          throw new ToolInputError(
+            `Grep error: ${(error as any).stderr || (error as any).message}`,
+          );
         }
 
         throw error;
